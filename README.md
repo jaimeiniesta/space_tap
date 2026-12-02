@@ -12,6 +12,15 @@ publish their tables through it: you send a query in [ADQL][adql], a dialect of
 SQL with functions for positions on the sky, and get the table back as Elixir
 data.
 
+## Status
+
+SpaceTAP is a pre-1.0 experiment: a spike, a proof of concept written to find
+out how astronomical data integrates into Elixir apps and Livebooks. It is
+programmed with [Mistral](https://mistral.ai)'s AI coding agents under human
+review, and is not ready for production. Until version 1.0.0, treat it as
+exploratory: the API may change without notice, and what it supports is what
+the [Compatibility](#compatibility) table records, no more.
+
 ## When to use it
 
 - You want data from an archive in an Elixir app, a script or a Livebook: the
@@ -463,8 +472,8 @@ from Hex, and each one has a "Run in Livebook" button on HexDocs.
 
 SpaceTAP started as an exploration of the astronomy software ecosystem from
 Elixir: how libraries such as Python's [PyVO][pyvo] and [Astroquery][astroquery]
-work, and what Elixir can bring to it. It is written with AI coding tools; I
-review, test and answer for every change.
+work, and what Elixir can bring to it. It is written with Mistral's AI coding
+agents; I review, test and answer for every change.
 
 ## Contributing
 

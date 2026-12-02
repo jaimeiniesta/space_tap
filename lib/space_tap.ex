@@ -3,6 +3,14 @@ defmodule SpaceTAP do
   Elixir client for the IVOA Table Access Protocol (TAP), the HTTP protocol
   astronomical archives use to expose tabular data.
 
+  > #### Pre-1.0 experiment {: .warning}
+  >
+  > SpaceTAP is a spike, a proof of concept written to find out how
+  > astronomical data integrates into Elixir apps and Livebooks. It is
+  > programmed with [Mistral](https://mistral.ai)'s AI coding agents under
+  > human review, and is not ready for production: until version 1.0.0, the
+  > API may change without notice.
+
   `query/3` sends a query written in ADQL to a TAP service and returns its
   result as a `SpaceTAP.Result`, or a `SpaceTAP.Error` when it fails.
   `async_query/3` does the same with a query the service runs as a job, for

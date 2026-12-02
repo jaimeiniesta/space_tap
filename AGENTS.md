@@ -65,4 +65,10 @@ Agreed dependencies: `req`, `nimble_csv` and `saxy`, plus `credo`, `dialyxir` an
 
 ## Contributions made with AI tools
 
-AI-assisted contributions are welcome, but a human must open, supervise and answer for every issue and pull request. Don't open issues or pull requests on your own.
+AI-assisted contributions are welcome, but a human must open, supervise and
+answer for every issue and pull request. Don't open issues or pull requests on
+your own.
+
+Crediting the AI tools used is welcome and encouraged: mention Mistral, or
+whichever tool was used, in commit messages, changelog entries or
+documentation where it is pertinent.

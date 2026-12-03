@@ -1,0 +1,157 @@
+# The Hertzsprung–Russell diagram with Gaia
+
+```elixir
+Mix.install([
+  {:space_tap, "~> 0.4.0"},
+  {:explorer, "~> 0.13"},
+  {:kino, "~> 0.19.1"},
+  {:kino_explorer, "~> 0.1.25"},
+  {:kino_vega_lite, "~> 0.1.13"}
+])
+```
+
+## The catalogue
+
+Around 1910 Ejnar Hertzsprung and Henry Norris Russell drew how bright stars are against their colour, and found that stars don't fall just anywhere: most lie on one band, and the rest in a few groups. That chart, the Hertzsprung–Russell diagram, is still the first one astronomers draw of a group of stars.
+
+To draw it you need how bright each star really is, not how bright it looks, and that needs its distance. [Gaia](https://www.cosmos.esa.int/web/gaia) measures the parallax of more than a billion stars, and from it the [Gaia Catalogue of Nearby Stars](https://doi.org/10.1051/0004-6361/202039498) (Gaia Collaboration, Smart et al. 2021) picks every star it finds within 100 parsecs of the Sun, some 330,000 of them, weeding out the spurious parallaxes. The GAVO Data Center, the German Virtual Observatory's archive, serves it over TAP as `gcns.main`.
+
+## The query
+
+```elixir
+require Explorer.DataFrame, as: DF
+alias Explorer.Series
+alias VegaLite, as: Vl
+
+gavo = "https://dc.g-vo.org/tap"
+
+first_look = """
+SELECT phot_bp_mean_mag - phot_rp_mean_mag AS bp_rp,
+  phot_g_mean_mag + 5 * LOG10(parallax) - 10 AS mg,
+  wd_prob
+FROM gcns.main
+WHERE RAND() < 0.025
+  AND phot_bp_mean_mag IS NOT NULL
+  AND phot_rp_mean_mag IS NOT NULL
+"""
+
+{:ok, first} =
+  SpaceTAP.query(gavo, first_look, format: :votable, req_options: [receive_timeout: 60_000])
+
+%{stars: length(first.rows), overflow: first.overflow}
+```
+
+This is a first look, with no care yet for how well each star is measured. Each line of the query has a reason.
+
+**The colour.** `bp_rp` is the difference between Gaia's blue (BP) and red (RP) magnitudes. A star shines very nearly as any hot body does, so its colour tells its surface temperature: the smaller `bp_rp`, the bluer and hotter the star. A star without one of the two magnitudes has no colour and no place on the diagram, so the last two lines drop it.
+
+**The absolute magnitude.** `phot_g_mean_mag` is the apparent magnitude G, how bright the star looks in Gaia's broad band. The absolute magnitude is how bright it would look from a standard 10 parsecs. A star at distance d parsecs looks fainter by 5 log₁₀(d) − 5 magnitudes, and d = 1000 / ϖ with the parallax ϖ in milliarcseconds, so:
+
+$$
+M_G = G + 5 \log_{10}(\varpi) - 10
+$$
+
+ADQL has `LOG10`, so the service does the arithmetic and sends one column, `mg`. The logarithm of a negative parallax, which Gaia gives for many faint, distant stars, would be an error, but every star in this catalogue was chosen for a parallax of at least 8 milliarcseconds. Within 100 parsecs there is also little interstellar dust, so the magnitudes need no correction for it.
+
+**One star in 40, at random.** A third of a million points is more than a chart needs, or a browser draws comfortably. `RAND()`, one of ADQL's math functions, gives each row a random number between 0 and 1, so `RAND() < 0.025` keeps each star with a chance of one in 40, about 8,000 of them. A random sample has the same mix of stars as the whole catalogue, whatever the star is like and wherever it is. It is a different sample each time the query runs, so the counts below change a little from run to run.
+
+`TOP 8000` would be no substitute: without `ORDER BY` it returns whichever rows the database reaches first, which may all come from one part of the sky or of the table. Nor would picking stars by their `source_id`, which looks like an arbitrary number but isn't: its high bits are the star's place on the sky (a HEALPix index), the next ones the processing centre that found it, and the lowest a running number. Its remainders are far from even, as the service can count:
+
+```elixir
+{:ok, mod_40} =
+  SpaceTAP.query(gavo, "SELECT COUNT(*) AS stars FROM gcns.main WHERE MOD(source_id, 40) = 0",
+    format: :votable
+  )
+
+mod_40.rows
+```
+
+`MOD(source_id, 40) = 0` matches about one star in five, not one in 40: some 66,000 rows, more than GAVO sends by default, so the answer would come cut short with `overflow` set. The remainders of a `source_id` follow how Gaia numbered its sources, not chance, so a sample built on them is only as fair as that numbering.
+
+`format: :votable` asks for VOTable instead of CSV, so each value comes with the type its column declares, and `overflow` is `false`: GAVO sent every row that matched (DALI 1.1 §4.4.1). The fields say what each column is, and that `mg`, computed by the service, has no description of its own:
+
+```elixir
+first.fields
+|> Enum.map(&Map.take(&1, [:name, :datatype, :unit, :ucd, :description]))
+|> Kino.DataTable.new(keys: [:name, :datatype, :unit, :ucd, :description], name: "Columns")
+```
+
+## A first diagram
+
+```elixir
+first_stars = SpaceTAP.Result.to_dataframe(first)
+
+Vl.new(width: 550, height: 600, title: "A first look: every star of the sample")
+|> Vl.data_from_values(first_stars, only: ["bp_rp", "mg"])
+|> Vl.mark(:circle, size: 6, opacity: 0.5)
+|> Vl.encode_field(:x, "bp_rp", type: :quantitative, title: "BP − RP (colour)")
+|> Vl.encode_field(:y, "mg", type: :quantitative, title: "M_G", scale: [reverse: true])
+```
+
+Brighter is up: the y axis is reversed on purpose. Magnitudes run backwards: they come from the classes of the Greek astronomers, where the brightest stars were of the first magnitude and the faintest of the sixth, and today five magnitudes are a factor of exactly 100 in brightness. A smaller magnitude is a brighter star, so reversing the axis puts brighter up, as every Hertzsprung–Russell diagram has been drawn since.
+
+The diagonal band is the main sequence and the thin sequence at the bottom left the white dwarfs, both explained below. But between them, around M_G ≈ 15, a smear of faint stars runs across the diagram where no kind of star should be. Those are measurements, not stars: faint sources whose BP and RP fluxes are too noisy, or caught light from a neighbour, so their colour is wrong.
+
+## Measurements you can trust
+
+Gaia Collaboration, Babusiaux et al. (2018), who drew the Hertzsprung–Russell diagrams of Gaia DR2, kept only the stars measured well enough to place them. The query below adds some of their cuts:
+
+```elixir
+adql = """
+SELECT phot_bp_mean_mag - phot_rp_mean_mag AS bp_rp,
+  phot_g_mean_mag + 5 * LOG10(parallax) - 10 AS mg,
+  wd_prob
+FROM gcns.main
+WHERE RAND() < 0.025
+  AND parallax > 10 * parallax_error
+  AND phot_bp_mean_flux_over_error > 20
+  AND phot_rp_mean_flux_over_error > 20
+  AND phot_bp_rp_excess_factor > 1.0 + 0.015 * POWER(phot_bp_mean_mag - phot_rp_mean_mag, 2)
+  AND phot_bp_rp_excess_factor < 1.3 + 0.06 * POWER(phot_bp_mean_mag - phot_rp_mean_mag, 2)
+"""
+
+{:ok, result} =
+  SpaceTAP.query(gavo, adql, format: :votable, req_options: [receive_timeout: 60_000])
+
+%{stars: length(result.rows), overflow: result.overflow}
+```
+
+* `parallax > 10 * parallax_error`: the parallax is known to 10 %, so the absolute magnitude is good to about 0.2 magnitudes.
+* `phot_bp_mean_flux_over_error > 20` and the same for RP: each of the two fluxes is measured to 5 % or better, so the colour is good to better than a tenth of a magnitude. For a star with no BP or RP flux the comparison is `NULL`, which drops it, so the `IS NOT NULL` lines of the first look are no longer needed.
+* The two lines on `phot_bp_rp_excess_factor`: G comes from a sharp image, but BP and RP from spectra spread over a window a few arcseconds wide, which may catch a neighbour's light. The excess factor is the flux in BP and RP together over the flux in G, and for a single, well-measured star it falls in a narrow band that widens with colour, between 1.0 + 0.015 (BP − RP)² and 1.3 + 0.06 (BP − RP)² (Evans et al. 2018). Outside it, BP and RP don't agree with G, and the colour can't be trusted.
+
+About three stars in four of the catalogue pass, some 256,000 of 331,000, so the sample is a little smaller, around 6,500 stars. The cuts favour bright, well-measured stars, so the faintest red dwarfs and white dwarfs are the ones they drop most.
+
+## White dwarfs
+
+`wd_prob` is the catalogue's probability that the star is a white dwarf. Taking as white dwarfs the stars where it is above one half splits them from the rest. A row may have no `wd_prob`, so `fill_missing/2` counts it as an ordinary star rather than dropping it:
+
+```elixir
+stars =
+  result
+  |> SpaceTAP.Result.to_dataframe()
+  |> DF.mutate(white_dwarf: fill_missing(wd_prob, 0.0) > 0.5)
+
+DF.frequencies(stars, ["white_dwarf"])
+```
+
+Some 5 or 6 % of the sample are white dwarfs: fewer than in the first look, because many white dwarfs are faint and their BP and RP fluxes fail the cuts.
+
+## The diagram
+
+```elixir
+Vl.new(width: 550, height: 600, title: "The Sun's neighbourhood: well-measured stars, one in 40")
+|> Vl.data_from_values(stars, only: ["bp_rp", "mg", "white_dwarf"])
+|> Vl.mark(:circle, size: 6, opacity: 0.5)
+|> Vl.encode_field(:x, "bp_rp", type: :quantitative, title: "BP − RP (colour)")
+|> Vl.encode_field(:y, "mg", type: :quantitative, title: "M_G", scale: [reverse: true])
+|> Vl.encode_field(:color, "white_dwarf", type: :nominal, title: "White dwarf")
+```
+
+The smear at M_G ≈ 15 is gone, and what is left are stars. What the diagram shows:
+
+* **The main sequence**, the diagonal band that holds most stars: stars burning hydrogen in their cores, as the Sun does, at M_G ≈ 4.7 and BP − RP ≈ 0.8. Along it, mass decides everything: heavy stars are hot, blue and bright at the top left, light ones cool, red and faint at the bottom right. The bottom right is crowded because red dwarfs are by far the most common stars.
+* **The giants**, above the main sequence on the right: stars that have used up the hydrogen in their cores and swollen, so they are cool and red but bright for their colour. Only a few dozen made the sample, because giants are rare and short-lived, and 100 parsecs holds few of them.
+* **The white dwarfs**, below and to the left: the cores that stars like the Sun leave behind, about the size of the Earth. Hot but tiny, so blue and faint, and they cool and fade down their own sequence over billions of years.
+
+The gap between the main sequence and the white dwarfs is as telling as the stars: no star lives there for long, which the first look hid under bad measurements.

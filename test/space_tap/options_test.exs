@@ -13,9 +13,13 @@ defmodule SpaceTAP.OptionsTest do
     end
 
     test "raises for options that aren't a keyword list" do
+      # Built at run time, so Elixir's type checker doesn't warn about the
+      # map, which is the point of the test.
+      options = Map.new(format: :csv)
+
       assert_raise ArgumentError,
                    "expected the options to be a keyword list, got: %{format: :csv}",
-                   fn -> Options.validate!(%{format: :csv}, [:format]) end
+                   fn -> Options.validate!(options, [:format]) end
     end
 
     test "raises for an option the function doesn't take, as Keyword.validate!/2 does" do

@@ -105,6 +105,104 @@ Vl.new(width: 700, height: 450, title: "Orbital period and radius")
 
 The clump at the top left are hot Jupiters, giant planets that orbit their star in a few days. Most planets found by transit have short periods, because a planet has to cross its star while someone is watching.
 
+## Planets by mass and orbit
+
+The archive's best mass for a planet, `pl_bmasse` in Earth masses, isn't always a measurement. `pl_bmassprov` says where it comes from, and counting by it and by method shows how often each kind turns up. `DF.sort_by/2` is a macro, so `Explorer.DataFrame` is required first:
+
+```elixir
+require Explorer.DataFrame, as: DF
+
+{:ok, provenance} =
+  SpaceTAP.query(
+    nasa,
+    """
+    SELECT pl_bmassprov, discoverymethod, COUNT(*) AS planets
+    FROM pscomppars
+    GROUP BY pl_bmassprov, discoverymethod
+    """,
+    format: :votable
+  )
+
+provenance
+|> Result.to_dataframe()
+|> DF.sort_by(desc: planets)
+```
+
+* `Mass` is a measured mass.
+* `Msini` is a minimum mass. The radial-velocity method sees the star move towards and away from us, only the part of its motion along our line of sight, so it measures the planet's mass times the sine of the tilt of its orbit, M sin i. The true mass is at least that, and most often not much more.
+* `M-R relationship` is no measurement at all. A transit gives a planet's radius, not its mass, and when nobody has measured the mass the archive fills it in from the radius with a mass–radius relation. That is the case for most planets found by transit.
+
+A chart of those estimates would show the mass–radius relation, not the planets, so the query leaves them out:
+
+```elixir
+{:ok, masses} =
+  SpaceTAP.query(
+    nasa,
+    """
+    SELECT pl_orbper, pl_bmasse, discoverymethod
+    FROM pscomppars
+    WHERE pl_orbper IS NOT NULL AND pl_bmasse IS NOT NULL
+      AND pl_bmassprov <> 'M-R relationship'
+    """,
+    format: :votable,
+    req_options: [receive_timeout: 60_000]
+  )
+
+masses = Result.to_dataframe(masses)
+
+DF.frequencies(masses, ["discoverymethod"])
+```
+
+Few planets found by microlensing make it, although most of them have a measured mass: microlensing gives the planet's mass, often with the help of a model of the Galaxy, and how far it is from its star as seen from here, but not its period.
+
+Both axes are logarithmic. The planets of the Solar System are drawn in black for scale:
+
+```elixir
+solar_system = [
+  %{planet: "Mercury", period: 87.97, mass: 0.0553},
+  %{planet: "Venus", period: 224.70, mass: 0.815},
+  %{planet: "Earth", period: 365.26, mass: 1.0},
+  %{planet: "Mars", period: 686.98, mass: 0.107},
+  %{planet: "Jupiter", period: 4332.6, mass: 317.8},
+  %{planet: "Saturn", period: 10_759.0, mass: 95.16},
+  %{planet: "Uranus", period: 30_689.0, mass: 14.54},
+  %{planet: "Neptune", period: 60_182.0, mass: 17.15}
+]
+
+x = [type: :quantitative, title: "Period (days)", scale: [type: :log]]
+y = [type: :quantitative, title: "Mass (Earth = 1)", scale: [type: :log]]
+
+Vl.new(width: 700, height: 450, title: "Orbital period and mass")
+|> Vl.layers([
+  Vl.new()
+  |> Vl.data_from_values(masses)
+  |> Vl.mark(:circle, size: 12, opacity: 0.5)
+  |> Vl.encode_field(:x, "pl_orbper", x)
+  |> Vl.encode_field(:y, "pl_bmasse", y)
+  |> Vl.encode_field(:color, "discoverymethod", type: :nominal, title: "Method"),
+  Vl.new()
+  |> Vl.data_from_values(solar_system)
+  |> Vl.mark(:point, shape: :diamond, filled: true, color: "black", size: 60)
+  |> Vl.encode_field(:x, "period", x)
+  |> Vl.encode_field(:y, "mass", y),
+  Vl.new()
+  |> Vl.data_from_values(solar_system)
+  |> Vl.mark(:text, align: :left, dx: 7, color: "black")
+  |> Vl.encode_field(:x, "period", x)
+  |> Vl.encode_field(:y, "mass", y)
+  |> Vl.encode_field(:text, "planet", type: :nominal)
+])
+```
+
+Each method finds some planets far more easily than others, and the chart shows it:
+
+* **Transit** finds planets on short orbits. A planet crosses its star's face only if its orbit is lined up with us, which is likelier the closer it is to the star, and a survey has to catch several transits to confirm one, so periods longer than the survey are out of reach. Measuring the mass of such a planet takes radial velocity too, which favours the heavier ones.
+* **Radial velocity** finds heavy planets close in. The star's wobble grows with the planet's mass and shrinks with its distance, so the method's limit is a line rising to the right: light planets are found only on short orbits.
+* **Imaging** finds giants far from their star, with periods of decades to centuries, where the star's glare is weakest; young ones, still hot from their formation, shine brightest in the infrared.
+* **Microlensing**, when its planets have a period, finds them a few times the Earth's distance from small stars.
+
+The empty corner of long periods and low masses, where the Earth sits, is not a lack of planets but a limit of the methods: an Earth around a star like the Sun moves it by about nine centimetres per second, and dims it by less than a ten-thousandth once a year.
+
 ## The nearest planets, and a quirk of the service
 
 `sy_dist` is the distance to the planet's system in parsecs. In ADQL, `ORDER BY` sorts the rows before `TOP` keeps the first ones: ADQL 2.1 §4.10.1 applies `ORDER BY`, then `OFFSET`, then `TOP`. This service applies `TOP` first, so the query below returns ten planets that are not the nearest, sorted. It asks for CSV, so the distances come as strings:

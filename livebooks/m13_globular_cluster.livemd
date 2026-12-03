@@ -1,0 +1,194 @@
+# M13, an old globular cluster
+
+```elixir
+Mix.install([
+  {:space_tap, "~> 0.4.0"},
+  {:explorer, "~> 0.13"},
+  {:kino, "~> 0.19.1"},
+  {:kino_explorer, "~> 0.1.25"},
+  {:kino_vega_lite, "~> 0.1.13"}
+])
+```
+
+## The cluster
+
+M13, the great globular cluster in Hercules, is a ball of several hundred thousand stars about 7,400 parsecs away, among the oldest things in the Galaxy. The Pleiades, in `gaia_pleiades.livemd`, are a young open cluster next door. This notebook asks the GAVO Data Center's copy of Gaia DR3, `gaia.dr3lite`, for the stars of M13, draws their colour–magnitude diagram, and then puts both clusters on one diagram to read their ages from it.
+
+```elixir
+require Explorer.DataFrame, as: DF
+alias Explorer.Series
+alias VegaLite, as: Vl
+
+gavo = "https://dc.g-vo.org/tap"
+```
+
+## Who belongs to M13
+
+In the Pleiades, the parallax filters out most of the stars in front of and behind the cluster. That doesn't work for M13. At 7,420 parsecs its parallax is 1000 / 7420 ≈ 0.13 milliarcseconds, while Gaia DR3 measures the parallax of a star of magnitude 18 to within a few tenths of a milliarcsecond: the cluster's parallax is smaller than the error of each star's.
+
+The proper motion still works. A cluster moves through space as one, so its stars share a proper motion, and M13's is (−3.149, −2.574) mas/yr in right ascension and declination (Vasiliev & Baumgardt 2021, from Gaia EDR3). Stars of the Galaxy's disc in the same direction move every which way. The query keeps the stars within 1 mas/yr of the cluster's motion, in a cone of a quarter of a degree around its centre:
+
+```elixir
+adql = """
+SELECT phot_bp_mean_mag - phot_rp_mean_mag AS bp_rp, phot_g_mean_mag AS g
+FROM gaia.dr3lite
+WHERE CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 250.4235, 36.4613, 0.25)) = 1
+  AND POWER(pmra + 3.149, 2) + POWER(pmdec + 2.574, 2) < 1
+  AND phot_g_mean_mag < 19.5
+  AND phot_bp_rp_excess_factor < 1.3 + 0.06 * POWER(phot_bp_mean_mag - phot_rp_mean_mag, 2)
+"""
+
+{:ok, result} =
+  SpaceTAP.query(gavo, adql, format: :votable, req_options: [receive_timeout: 60_000])
+
+%{stars: length(result.rows), overflow: result.overflow}
+```
+
+`POWER(pmra + 3.149, 2) + POWER(pmdec + 2.574, 2) < 1` is a circle of radius 1 around the cluster's motion in the plane of proper motions, the same test as the Pleiades notebook makes in Explorer, done here by the service. `phot_g_mean_mag < 19.5` stops a little below the main-sequence turnoff, where Gaia's measurements of faint stars in a crowd get uncertain. `overflow` is `false`: the service sent every star that matched (DALI 1.1 §4.4.1).
+
+## Colours you can trust
+
+The last line needs a word. Gaia measures G from a sharp image, but BP and RP from spectra spread over a window of a few arcseconds. In a crowded field the window catches light from the neighbours too, and the colour of a blend belongs to no star. The excess factor, `phot_bp_rp_excess_factor`, is the flux in BP and RP together divided by the flux in G. For an isolated star it is a little above 1, and a little more for red stars; a blend has too much flux in BP and RP for its G, so its factor is high. Evans et al. (2018), who described Gaia DR2's photometry, proposed keeping stars with a factor between 1.0 + 0.015 (BP − RP)² and 1.3 + 0.06 (BP − RP)². Blends fall above the band, so the query keeps its upper bound. (For DR3, Riello et al. 2021 give a refined version of the same correction; this simpler cut is enough to clean a diagram.) A star with no BP or RP magnitude has no colour, the comparison is `NULL`, and it is dropped too.
+
+The cut costs stars, mostly in the core. The same query without it, asking for each star's distance from the centre and its excess factor, shows where:
+
+```elixir
+{:ok, uncut} =
+  SpaceTAP.query(
+    gavo,
+    """
+    SELECT DISTANCE(POINT('ICRS', ra, dec), POINT('ICRS', 250.4235, 36.4613)) * 60 AS r_arcmin,
+      phot_bp_rp_excess_factor AS excess,
+      phot_bp_mean_mag - phot_rp_mean_mag AS bp_rp
+    FROM gaia.dr3lite
+    WHERE CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 250.4235, 36.4613, 0.25)) = 1
+      AND POWER(pmra + 3.149, 2) + POWER(pmdec + 2.574, 2) < 1
+      AND phot_g_mean_mag < 19.5
+    """,
+    format: :votable,
+    req_options: [receive_timeout: 60_000]
+  )
+
+uncut
+|> SpaceTAP.Result.to_dataframe()
+|> DF.mutate(
+  ring: cast(floor(r_arcmin / 2) * 2, :integer),
+  kept: fill_missing(excess < 1.3 + 0.06 * bp_rp ** 2, false)
+)
+|> DF.group_by("ring")
+|> DF.summarise(stars: count(kept), kept: sum(cast(kept, :integer)))
+|> DF.mutate(kept_pct: round(100 * kept / stars, 0))
+|> DF.sort_by(ring)
+```
+
+Each row is a ring two arcminutes wide. Within two arcminutes of the centre, where the stars are packed tightest, the cut keeps about one star in ten; past ten arcminutes it keeps nearly all of them. The diagram below is drawn from the cluster's outskirts, which is what makes it clean.
+
+## The colour–magnitude diagram
+
+```elixir
+m13 = SpaceTAP.Result.to_dataframe(result)
+
+Vl.new(width: 500, height: 550, title: "M13: colour–magnitude diagram")
+|> Vl.data_from_values(m13, only: ["bp_rp", "g"])
+|> Vl.mark(:circle, size: 6, opacity: 0.5)
+|> Vl.encode_field(:x, "bp_rp", type: :quantitative, title: "BP − RP (colour)")
+|> Vl.encode_field(:y, "g", type: :quantitative, title: "G", scale: [reverse: true, zero: false])
+```
+
+All the stars of M13 are at the same distance, so the apparent magnitude G orders them by how bright they really are, and the diagram reads like a Hertzsprung–Russell diagram. Brighter is up and bluer is to the left. Reading it from the bottom:
+
+* **The turnoff**, near G ≈ 18.5, where the main sequence ends at its bluest point. The heavier a star, the faster it burns its hydrogen, so as a cluster ages its main sequence is used up from the top down; the turnoff is where the stars running out of hydrogen are now.
+* **The red giant branch**, rising up and to the right from the turnoff: stars that have used up the hydrogen in their cores, swelling and cooling, up to G ≈ 12.
+* **The horizontal branch**, the row of blue stars near G ≈ 15 on the left: giants that have started burning helium in their cores. In M13 it is blue, hotter than the giants by thousands of degrees, which is how the cluster is best known to astronomers.
+
+The median colour by magnitude shows the turnoff as the bluest bin:
+
+```elixir
+m13
+|> DF.mutate(mag: cast(floor(g), :integer))
+|> DF.group_by("mag")
+|> DF.summarise(stars: count(g), median_bp_rp: median(bp_rp))
+|> DF.sort_by(mag)
+```
+
+## Young and old
+
+The Pleiades and M13 can go on one diagram once both are put in the same terms: absolute magnitude against intrinsic colour, as each cluster would look from ten parsecs with no dust in the way.
+
+First the Pleiades, with the query and the members of `gaia_pleiades.livemd`: the stars within 5 mas/yr of the cluster's proper motion, (20.0, −45.5), brighter than G = 19, below which Gaia's BP flux is unreliable and the colours of faint stars come out too blue.
+
+```elixir
+{:ok, pleiades_result} =
+  SpaceTAP.query(
+    gavo,
+    """
+    SELECT source_id, ra, dec, parallax, pmra, pmdec, phot_g_mean_mag,
+      phot_bp_mean_mag - phot_rp_mean_mag AS bp_rp
+    FROM gaia.dr3lite
+    WHERE CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 56.75, 24.12, 2.0)) = 1
+      AND parallax BETWEEN 5 AND 10
+      AND phot_bp_mean_mag IS NOT NULL
+      AND phot_rp_mean_mag IS NOT NULL
+      AND phot_g_mean_mag < 19
+    """,
+    format: :votable,
+    req_options: [receive_timeout: 60_000]
+  )
+
+{pmra_cluster, pmdec_cluster} = {20.0, -45.5}
+
+pleiades =
+  pleiades_result
+  |> SpaceTAP.Result.to_dataframe()
+  |> DF.filter(((pmra - ^pmra_cluster) ** 2 + (pmdec - ^pmdec_cluster) ** 2) ** 0.5 < 5)
+
+pleiades_distance = 1000 / Series.median(pleiades["parallax"])
+
+%{members: DF.n_rows(pleiades), distance_pc: round(pleiades_distance)}
+```
+
+The distance is 1000 over the median parallax of the members, about 136 parsecs. The median rather than the mean, so that a few stars with a poor parallax don't move it.
+
+What the rest takes from elsewhere:
+
+* **M13's distance**, 7,420 parsecs, from Baumgardt & Vasiliev (2021), who fitted the parallaxes and motions of many of its stars together, since one star's parallax won't do.
+* **The dust.** Interstellar dust dims a star and reddens it, in proportion to the colour excess E(B − V) along the line of sight: 0.045 for the Pleiades, the usual value, and 0.02 for M13, from Harris's catalogue of globular clusters (2010 edition). For Gaia's bands, the dimming in G is A_G = 2.740 E(B − V) and the reddening of the colour E(BP − RP) = 1.339 E(B − V) (Casagrande & VandenBerg 2018). Those coefficients are for a star of about the Sun's colour; they change a little with colour, which matters little at such small reddenings.
+
+Then a star's absolute magnitude takes off the distance modulus, 5 log₁₀(d) − 5, and the dimming, and its intrinsic colour takes off the reddening:
+
+$$
+M_G = G - (5 \log_{10} d - 5) - A_G \qquad (BP - RP)_0 = (BP - RP) - E(BP - RP)
+$$
+
+```elixir
+{a_g, e_bp_rp} = {2.740, 1.339}
+
+intrinsic = fn df, g, distance, reddening, cluster ->
+  modulus = 5 * :math.log10(distance) - 5
+
+  df
+  |> DF.mutate(
+    colour_0: bp_rp - ^(e_bp_rp * reddening),
+    abs_g: col(^g) - ^(modulus + a_g * reddening),
+    cluster: ^cluster
+  )
+  |> DF.select(["cluster", "colour_0", "abs_g"])
+end
+
+both =
+  DF.concat_rows([
+    intrinsic.(pleiades, "phot_g_mean_mag", pleiades_distance, 0.045, "Pleiades"),
+    intrinsic.(m13, "g", 7420, 0.02, "M13")
+  ])
+
+Vl.new(width: 550, height: 600, title: "Young and old: the Pleiades against M13")
+|> Vl.data_from_values(both)
+|> Vl.mark(:circle, size: 8, opacity: 0.5)
+|> Vl.encode_field(:x, "colour_0", type: :quantitative, title: "(BP − RP)₀ (intrinsic colour)")
+|> Vl.encode_field(:y, "abs_g", type: :quantitative, title: "M_G", scale: [reverse: true])
+|> Vl.encode_field(:color, "cluster", type: :nominal, title: "Cluster")
+```
+
+Where a main sequence ends tells a cluster's age. A star stays on it for less time the more massive and brighter it is: a star like the Sun burns hydrogen in its core for some ten billion years, one ten times heavier for a few tens of millions. In the Pleiades, about 125 million years old (Stauffer et al. 1998), stars far brighter than the Sun are still on the main sequence, up to M_G ≈ 0 and beyond. In M13 the turnoff is near M_G ≈ 4, close to the Sun's 4.7: everything much brighter has long since left the main sequence, which takes about 12 billion years (VandenBerg et al. 2013). M13 formed when the Galaxy was young.
+
+The two lower main sequences don't quite overlap either. M13's stars are poor in elements heavier than helium, which astronomers call metals, with about a thirtieth of the Sun's iron (Harris 2010). Fewer metals make a star's atmosphere more transparent, so at the same mass it is bluer and fainter, and its main sequence lies below and to the left of the Pleiades'.

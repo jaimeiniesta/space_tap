@@ -1,0 +1,579 @@
+# Gaia DR4: dormant black holes and the Sun's neighbours
+
+```elixir
+Mix.install([
+  {:space_tap, "~> 0.4.0"},
+  {:explorer, "~> 0.13"},
+  {:kino, "~> 0.19.1"},
+  {:kino_explorer, "~> 0.1.25"},
+  {:kino_vega_lite, "~> 0.1.13"}
+])
+```
+
+## Gaia DR4 and the ESA archive
+
+[Gaia](https://www.cosmos.esa.int/web/gaia) measured the position of nearly two billion stars again and again for years. [Gaia DR4](https://www.cosmos.esa.int/web/gaia/dr4), released in December 2026, is built on 66 months of those measurements, from July 2014 to January 2020, where DR3 had 34. With five and a half years of positions for each star, Gaia can tell not only where a star is and where it is going, but whether its path bends.
+
+This notebook reads two small tables that only DR4 has, both from its performance verification papers: the dormant black holes found in binaries, and the motion of the stars within 10 parsecs of the Sun. On the way it shows what to know before querying the archive that serves them.
+
+That archive is ESA's own [Gaia archive](https://gea.esac.esa.int/archive/), a TAP service, and DR4 is there. The GAVO Data Center, where the other Gaia notebooks send their queries, has a copy of DR3, and had none of DR4 on 3 December 2026.
+
+Anyone can query it without an account, within limits. As of 3 December 2026 it stops a query of an anonymous user after 60 seconds, and its capabilities set a limit of 50,000 rows on a result. It is also a service everyone shares, at its busiest in the weeks after a release, so the queries here are small: each one reads a small table or lets the service do the counting.
+
+```elixir
+require Explorer.DataFrame, as: DF
+alias SpaceTAP.Result
+alias VegaLite, as: Vl
+
+esa = "https://gea.esac.esa.int/tap-server/tap"
+
+# Even a small query can take the archive more than the 15 seconds Req
+# waits by default.
+req = [receive_timeout: 60_000]
+
+SpaceTAP.availability(esa, req_options: req)
+```
+
+`SpaceTAP.availability/2` asks the service whether it is taking queries (DALI 1.1 §2.5). It is worth a look before blaming a query.
+
+## What DR4 brings
+
+The archive keeps each data release in a schema of its own, and `SpaceTAP.tables/2` lists the tables of one. It reads them from `TAP_SCHEMA.tables`, the table in which a TAP service describes its tables (TAP 1.1 §4):
+
+```elixir
+{:ok, tables} = SpaceTAP.tables(esa, schema: "gaiadr4", req_options: req)
+
+tables
+|> Enum.map(&Map.take(&1, [:name, :description]))
+|> Kino.DataTable.new(keys: [:name, :description], name: "The tables of gaiadr4")
+```
+
+Pass `:schema` here. Without it the list covers every schema of the archive, and the archive can't write some of the older descriptions into a VOTable, so the whole list fails; the last section shows that kind of failure on a smaller case.
+
+The two tables of this notebook, as the archive describes them:
+
+```elixir
+for name <- ["gaiadr4.bh_two_body_orbit", "gaiadr4.nearest_stars_dynamics"] do
+  tables |> Enum.find(&(&1.name == name)) |> Map.take([:name, :description])
+end
+```
+
+`SpaceTAP.columns/3` lists the columns of a table, with the unit and the description of each:
+
+```elixir
+{:ok, columns} = SpaceTAP.columns(esa, "gaiadr4.bh_two_body_orbit", req_options: req)
+
+columns
+|> Enum.map(&Map.take(&1, [:name, :datatype, :unit, :description]))
+|> Kino.DataTable.new(
+  keys: [:name, :datatype, :unit, :description],
+  name: "gaiadr4.bh_two_body_orbit columns"
+)
+```
+
+Each table also has a page in the [DR4 data model](https://gea.esac.esa.int/archive/documentation/GDR4/Gaia_archive/chap_datamodel/), which says more about each column than fits here. The quotes below come from it.
+
+## Dormant black holes
+
+A black hole gives off no light. One that is swallowing gas is still easy to find, because the gas shines as it falls in. One that swallows nothing is called dormant, and the only way to find it is by what it does to something that can be seen.
+
+Gaia can see that. If a star and a black hole go around each other, the star draws a small loop on the sky, once per orbit, on top of its straight path. From the size of the loop, the time it takes, the distance to the star and an estimate of the star's own mass, the laws of orbits give the mass of what the star goes around. When that comes out at several times the mass of the Sun and nothing shines there, a black hole is the candidate.
+
+`gaiadr4.bh_two_body_orbit` has a row for each such system that DR4 looked into. The query takes the columns for two charts, and asks for VOTable so that each value comes with the type and the unit its column declares:
+
+```elixir
+black_holes_adql = """
+SELECT gaia_black_hole_name, confidence_level, period, m2, m2_lower, m2_upper,
+  bp_rp_dereddened, abs_g_mag_dereddened, parallax
+FROM gaiadr4.bh_two_body_orbit
+"""
+
+{:ok, black_holes} = SpaceTAP.query(esa, black_holes_adql, format: :votable, req_options: req)
+
+%{rows: length(black_holes.rows), overflow: black_holes.overflow}
+```
+
+`overflow` is `false`, so these are all the rows of the table (DALI 1.1 §4.4.1). The fields say what each column holds:
+
+```elixir
+black_holes.fields
+|> Enum.map(&Map.take(&1, [:name, :datatype, :unit, :description]))
+|> Kino.DataTable.new(keys: [:name, :datatype, :unit, :description], name: "Columns")
+```
+
+`m2` is the mass of the unseen companion in solar masses, with `m2_lower` and `m2_upper` around it, and `period` is the length of the orbit in days. The other columns describe the star that can be seen: its parallax, and its colour and absolute magnitude, for the second chart.
+
+### How far to trust each row
+
+```elixir
+candidates = Result.to_dataframe(black_holes)
+
+candidates
+|> DF.group_by("confidence_level")
+|> DF.summarise(rows: size(period), named: count(gaia_black_hole_name), with_mass: count(m2))
+|> DF.sort_by(confidence_level)
+```
+
+The table doesn't hold 126 black holes. Its [page in the data model](https://gea.esac.esa.int/archive/documentation/GDR4/Gaia_archive/chap_datamodel/sec_dm_performance_verification/ssec_dm_bh_two_body_orbit.html) gives `confidence_level` these values:
+
+* "level 1: pre-DR4 black holes (Gaia BH1,2,3) and solid DR4 black-hole candidates from DR4."
+* "level 2: uncertain DR4 black-hole candidate."
+* "level 3: refuted or unreliable candidate", with the reason in another column, `refute_reason`.
+
+So more than half of the rows are candidates that didn't hold up, kept in the table with the reason why. Only the 26 of level 1 have a name, `Gaia-BH1` to `Gaia-BH26`. The first three are, in the words of the same page, "the black holes published before the production of Gaia DR4"; the other 23 are DR4's solid candidates.
+
+### Orbit and mass
+
+The chart draws the rows of levels 1 and 2 that have a mass, and leaves out level 3:
+
+```elixir
+known_before = ["Gaia-BH1", "Gaia-BH2", "Gaia-BH3"]
+
+drawn =
+  candidates
+  |> DF.filter(confidence_level < 3 and not is_nil(m2))
+  |> DF.to_rows()
+  |> Enum.map(fn row ->
+    kind =
+      cond do
+        row["gaia_black_hole_name"] in known_before -> "Known before DR4"
+        row["confidence_level"] == 1 -> "New in DR4, solid"
+        true -> "New in DR4, uncertain"
+      end
+
+    Map.put(row, "kind", kind)
+  end)
+
+x = [type: :quantitative, title: "Orbital period (days)", scale: [type: :log]]
+y = [type: :quantitative, title: "Mass of the unseen companion (Sun = 1)", scale: [type: :log]]
+
+Vl.new(width: 700, height: 450, title: "Dormant black holes: orbit and mass")
+|> Vl.layers([
+  Vl.new()
+  |> Vl.data_from_values(drawn, only: ["period", "m2_lower", "m2_upper"])
+  |> Vl.mark(:rule, color: "gray", opacity: 0.5)
+  |> Vl.encode_field(:x, "period", x)
+  |> Vl.encode_field(:y, "m2_lower", y)
+  |> Vl.encode_field(:y2, "m2_upper"),
+  Vl.new()
+  |> Vl.data_from_values(drawn, only: ["period", "m2", "kind", "gaia_black_hole_name"])
+  |> Vl.mark(:point, filled: true, size: 70)
+  |> Vl.encode_field(:x, "period", x)
+  |> Vl.encode_field(:y, "m2", y)
+  |> Vl.encode_field(:color, "kind", type: :nominal, title: nil)
+  |> Vl.encode_field(:shape, "kind", type: :nominal, title: nil)
+  |> Vl.encode_field(:tooltip, "gaia_black_hole_name", type: :nominal, title: "Name"),
+  Vl.new()
+  |> Vl.data_from_values(Enum.filter(drawn, &(&1["kind"] == "Known before DR4")),
+    only: ["period", "m2", "gaia_black_hole_name"]
+  )
+  |> Vl.mark(:text, align: :left, dx: 8, dy: -8)
+  |> Vl.encode_field(:x, "period", x)
+  |> Vl.encode_field(:y, "m2", y)
+  |> Vl.encode_field(:text, "gaia_black_hole_name", type: :nominal)
+])
+```
+
+Both axes are logarithmic, because the orbits go from two days to twelve years. The vertical line through each point runs from `m2_lower` to `m2_upper`. Most of the named ones weigh between 6 and 15 Suns and take a few years to go around. Two stand apart at the top: Gaia-BH3, published before DR4, at 31 solar masses, and Gaia-BH15, new in DR4, at 37.
+
+The named ones, heaviest first. The distance in parsecs is 1000 divided by the parallax in milliarcseconds, a rough figure for stars this far away, and a parsec is 3.26 light years:
+
+```elixir
+candidates
+|> DF.filter(confidence_level == 1)
+|> DF.mutate(distance_pc: round(1000 / parallax, 0))
+|> DF.sort_by(desc: m2)
+|> DF.select(["gaia_black_hole_name", "period", "m2", "m2_lower", "m2_upper", "distance_pc"])
+```
+
+### The stars that give them away
+
+What Gaia sees in each of these systems is a star. To see what kind, put it on a Hertzsprung–Russell diagram, which draws how bright a star really is against its colour. The background is a random sample of the stars within 100 parsecs of the Sun, from the Gaia Catalogue of Nearby Stars at GAVO: the query that [The Hertzsprung–Russell diagram with Gaia](gaia_hr_diagram.livemd) builds and explains.
+
+```elixir
+gavo = "https://dc.g-vo.org/tap"
+
+nearby_adql = """
+SELECT phot_bp_mean_mag - phot_rp_mean_mag AS bp_rp,
+  phot_g_mean_mag + 5 * LOG10(parallax) - 10 AS mg
+FROM gcns.main
+WHERE RAND() < 0.025
+  AND parallax > 10 * parallax_error
+  AND phot_bp_mean_flux_over_error > 20
+  AND phot_rp_mean_flux_over_error > 20
+  AND phot_bp_rp_excess_factor > 1.0 + 0.015 * POWER(phot_bp_mean_mag - phot_rp_mean_mag, 2)
+  AND phot_bp_rp_excess_factor < 1.3 + 0.06 * POWER(phot_bp_mean_mag - phot_rp_mean_mag, 2)
+"""
+
+{:ok, nearby} = SpaceTAP.query(gavo, nearby_adql, format: :votable, req_options: req)
+
+named = Enum.filter(drawn, &(&1["confidence_level"] == 1))
+
+x = [type: :quantitative, title: "BP − RP (colour)"]
+y = [type: :quantitative, title: "M_G", scale: [reverse: true]]
+
+Vl.new(width: 550, height: 600, title: "The visible star of each named black hole")
+|> Vl.layers([
+  Vl.new()
+  |> Vl.data_from_values(Result.to_dataframe(nearby), only: ["bp_rp", "mg"])
+  |> Vl.mark(:circle, size: 6, opacity: 0.3, color: "gray")
+  |> Vl.encode_field(:x, "bp_rp", x)
+  |> Vl.encode_field(:y, "mg", y),
+  Vl.new()
+  |> Vl.data_from_values(named,
+    only: ["bp_rp_dereddened", "abs_g_mag_dereddened", "gaia_black_hole_name"]
+  )
+  |> Vl.mark(:point, filled: true, size: 70, color: "#e45756")
+  |> Vl.encode_field(:x, "bp_rp_dereddened", x)
+  |> Vl.encode_field(:y, "abs_g_mag_dereddened", y)
+  |> Vl.encode_field(:tooltip, "gaia_black_hole_name", type: :nominal, title: "Name"),
+  Vl.new()
+  |> Vl.data_from_values(Enum.filter(named, &(&1["gaia_black_hole_name"] in known_before)),
+    only: ["bp_rp_dereddened", "abs_g_mag_dereddened", "gaia_black_hole_name"]
+  )
+  |> Vl.mark(:text, align: :left, dx: 8, dy: -8)
+  |> Vl.encode_field(:x, "bp_rp_dereddened", x)
+  |> Vl.encode_field(:y, "abs_g_mag_dereddened", y)
+  |> Vl.encode_field(:text, "gaia_black_hole_name", type: :nominal)
+])
+```
+
+Brighter is up and bluer is left. The grey band running across is the main sequence, where stars spend most of their lives, and the short one at the bottom left holds the white dwarfs. Most of the red points lie on the main sequence or just above it, where stars begin to leave it, and those of Gaia-BH2 and Gaia-BH3 higher still, towards the giants. The star of Gaia-BH1 has almost exactly the colour and the brightness of the Sun, which would sit at 0.8 and 4.7.
+
+A few lie apart: the star of Gaia-BH15, far above every star of the sample; that of Gaia-BH21, among the white dwarfs; and two at the far left, bluer than the main sequence at their brightness. The diagram shows where these stars sit, not why: that is for the paper the table comes from, "Gaia Data Release 4: Dormant Black Holes Discovered in Binaries", which its description names.
+
+Most of the points, though, are ordinary stars. Nothing on this diagram says black hole: what gives each one away is how its star moves.
+
+The two sets of points aren't measured the same way, and the column names say so. Dust between a star and us dims it and reddens it. The background stars are within 100 parsecs, where there is little dust, so their colours are drawn as measured. The black holes are hundreds to thousands of parsecs away, and the table gives the colour and the magnitude of their stars dereddened, with the effect of the dust taken out.
+
+## The Sun's neighbours
+
+`gaiadr4.nearest_stars_dynamics` holds, in the words of [its page in the data model](https://gea.esac.esa.int/archive/documentation/GDR4/Gaia_archive/chap_datamodel/sec_dm_performance_verification/ssec_dm_nearest_stars_dynamics.html), the "astrometric parameters of the 359 stars within 10 pc". Ten parsecs are about 33 light years: the Sun's own neighbourhood.
+
+The table has three rows for each object, because the motion of each was fitted three times, and `model_type` says with which model. The service can count them:
+
+```elixir
+{:ok, models} =
+  SpaceTAP.query(
+    esa,
+    """
+    SELECT model_type, COUNT(*) AS objects
+    FROM gaiadr4.nearest_stars_dynamics
+    GROUP BY model_type
+    """,
+    format: :votable,
+    req_options: req
+  )
+
+Result.to_dataframe(models)
+```
+
+The same page describes the three:
+
+* `lin`: "Linear uniform space motion with constant velocity". A straight line at a steady speed.
+* `acc`: "Space motion with constant acceleration in the tangential plane". A path that bends at a steady rate.
+* `jrk`: "Accelerated space motion with constant time derivative of acceleration (jerk) in the tangential plane". A bend that itself changes.
+
+The query takes the `acc` rows, one for each object, since the last chart draws the acceleration that model fits:
+
+```elixir
+neighbours_adql = """
+SELECT common_name, objtype, distance_pc, gal_u, gal_v, multiplicity,
+  accel_tan_snr
+FROM gaiadr4.nearest_stars_dynamics
+WHERE model_type = 'acc'
+"""
+
+{:ok, neighbours} = SpaceTAP.query(esa, neighbours_adql, format: :votable, req_options: req)
+
+neighbours.fields
+|> Enum.map(&Map.take(&1, [:name, :datatype, :unit, :description]))
+|> Kino.DataTable.new(keys: [:name, :datatype, :unit, :description], name: "Columns")
+```
+
+Look at the units: `gal_u` and `gal_v` sound like velocities, but they are in parsecs. They are positions, the place of each object on the plane of the Galaxy with the Sun at the origin.
+
+### Who lives here
+
+```elixir
+neighbours = Result.to_dataframe(neighbours)
+
+DF.frequencies(neighbours, ["objtype"])
+```
+
+The data model gives `objtype` four values: `*` is a star, `LM` a low mass star, `BD` a brown dwarf and `WD` a white dwarf. It doesn't mention `LM?`, which this notebook counts with `LM`. Low mass stars, small, cool and faint, are usually called red dwarfs, and they are most of the Sun's neighbours. A brown dwarf is too light to shine as a star does, and a white dwarf is the core that a star like the Sun leaves behind.
+
+### A map
+
+```elixir
+kinds = %{
+  "*" => "Star",
+  "LM" => "Low mass star",
+  "LM?" => "Low mass star",
+  "BD" => "Brown dwarf",
+  "WD" => "White dwarf"
+}
+
+objects =
+  neighbours
+  |> DF.to_rows()
+  |> Enum.map(&Map.put(&1, "kind", kinds[&1["objtype"]]))
+
+labelled = ["Proxima Cen", "Barnard's Star", "Sirius B", "eps Eri", "61 Cyg A"]
+
+circle =
+  for step <- 0..72 do
+    angle = step * :math.pi() / 36
+    %{"step" => step, "gal_u" => 10 * :math.cos(angle), "gal_v" => 10 * :math.sin(angle)}
+  end
+
+sun = [%{"gal_u" => 0, "gal_v" => 0, "common_name" => "Sun"}]
+
+frame = [domain: [-10.5, 10.5]]
+x = [type: :quantitative, title: "Towards the centre of the Galaxy (pc)", scale: frame]
+y = [type: :quantitative, title: "Towards the Galaxy's rotation (pc)", scale: frame]
+
+Vl.new(width: 600, height: 600, title: "The Sun's neighbours, seen from above the Galaxy's plane")
+|> Vl.layers([
+  Vl.new()
+  |> Vl.data_from_values(circle)
+  |> Vl.mark(:line, color: "gray", stroke_dash: [4, 4])
+  |> Vl.encode_field(:x, "gal_u", x)
+  |> Vl.encode_field(:y, "gal_v", y)
+  |> Vl.encode_field(:order, "step", type: :quantitative),
+  Vl.new()
+  |> Vl.data_from_values(objects, only: ["gal_u", "gal_v", "kind", "common_name"])
+  |> Vl.mark(:circle, size: 40, opacity: 0.8, clip: true)
+  |> Vl.encode_field(:x, "gal_u", x)
+  |> Vl.encode_field(:y, "gal_v", y)
+  |> Vl.encode_field(:color, "kind", type: :nominal, title: nil)
+  |> Vl.encode_field(:tooltip, "common_name", type: :nominal, title: "Name"),
+  Vl.new()
+  |> Vl.data_from_values(
+    sun ++ Enum.filter(objects, &(&1["common_name"] in labelled)),
+    only: ["gal_u", "gal_v", "common_name"]
+  )
+  |> Vl.mark(:text, align: :left, dx: 6, dy: -6)
+  |> Vl.encode_field(:x, "gal_u", x)
+  |> Vl.encode_field(:y, "gal_v", y)
+  |> Vl.encode_field(:text, "common_name", type: :nominal),
+  Vl.new()
+  |> Vl.data_from_values(sun)
+  |> Vl.mark(:point, shape: :cross, color: "black", size: 80)
+  |> Vl.encode_field(:x, "gal_u", x)
+  |> Vl.encode_field(:y, "gal_v", y)
+])
+```
+
+The Sun is the cross at the centre and the dashed circle is 10 parsecs from it. The centre of the Galaxy is far off to the right, and the Sun and its neighbours go around it towards the top of the map. The map is flat: how far each object lies above or below the plane isn't drawn.
+
+A map of the Sun's neighbourhood ought to have Sirius and Alpha Centauri on it, and this one doesn't:
+
+```elixir
+bright = ["Sirius", "Cen", "Procyon", "Altair", "Vega", "Fomalhaut"]
+
+neighbours["common_name"]
+|> Explorer.Series.to_list()
+|> Enum.filter(&String.contains?(&1, bright))
+```
+
+The table has Sirius B, a white dwarf, but not Sirius A, the brightest star of the night sky, which it goes around. It has Proxima Centauri but not Alpha Centauri A and B, and two faint companions of Fomalhaut but not Fomalhaut itself. Procyon, Altair and Vega aren't in it either, although their Hipparcos parallaxes put them at 3.5, 5.1 and 7.8 parsecs. At the scale of the map, Sirius A and Alpha Centauri would be drawn on top of the companions that are there. The data model doesn't say why the brightest stars are left out.
+
+A few rows put their object beyond 10 parsecs, most of them just beyond the circle, and three far enough to fall off the map:
+
+```elixir
+DF.filter(neighbours, distance_pc > 11)
+```
+
+### Which neighbours are being pulled
+
+A star on its own moves in a straight line at a steady speed. One with a companion is pulled off that line as the two go around each other, and its path bends. The `acc` model measures the bend, and `accel_tan_snr` is its signal-to-noise ratio: how many times bigger the measured acceleration is than its uncertainty. Near 1 it may be only noise; well above, the star is being pulled.
+
+`multiplicity` is how many objects the star's system has, "according to the objects listed in Reylé et al. (2021)", so 1 is a star listed as single. Taking 5 as the line above which the pull is real, a rule of this notebook and not of the catalogue:
+
+```elixir
+neighbours
+|> DF.mutate(pulled: accel_tan_snr > 5, listed_as_single: multiplicity == 1)
+|> DF.frequencies(["pulled", "listed_as_single"])
+```
+
+```elixir
+accelerations =
+  Enum.map(objects, fn object ->
+    system =
+      if object["multiplicity"] == 1, do: "Listed as single", else: "In a system of two or more"
+
+    Map.put(object, "system", system)
+  end)
+
+x = [type: :quantitative, title: "Distance (pc)", scale: [domain: [0, 11]]]
+
+y = [
+  type: :quantitative,
+  title: "Acceleration, signal-to-noise ratio",
+  scale: [type: :log]
+]
+
+Vl.new(width: 700, height: 450, title: "How surely each neighbour is being pulled")
+|> Vl.layers([
+  Vl.new()
+  |> Vl.data_from_values(accelerations,
+    only: ["distance_pc", "accel_tan_snr", "system", "common_name"]
+  )
+  |> Vl.mark(:circle, size: 40, opacity: 0.7, clip: true)
+  |> Vl.encode_field(:x, "distance_pc", x)
+  |> Vl.encode_field(:y, "accel_tan_snr", y)
+  |> Vl.encode_field(:color, "system", type: :nominal, title: nil)
+  |> Vl.encode_field(:tooltip, "common_name", type: :nominal, title: "Name"),
+  Vl.new()
+  |> Vl.data_from_values([%{"line" => 5}])
+  |> Vl.mark(:rule, color: "black", stroke_dash: [4, 4])
+  |> Vl.encode_field(:y, "line", y)
+])
+```
+
+The three objects beyond 11 parsecs are off the chart. Most of what lies above the dashed line is a star already known to have company, which is as it should be: the companion is what pulls. The stars listed as single that are above it are the interesting ones:
+
+```elixir
+neighbours
+|> DF.filter(accel_tan_snr > 5 and multiplicity == 1)
+|> DF.sort_by(desc: accel_tan_snr)
+|> DF.select(["common_name", "objtype", "distance_pc", "accel_tan_snr"])
+```
+
+Something pulls on each of them that the list of its system doesn't have: a faint star, a brown dwarf or a planet, or else the fit went wrong. The table can't say which. It says where to look.
+
+## A query too big for the archive
+
+Some questions need more than one table. DR4 has a table of exoplanet candidates, `gaiadr4.gaia_exoplanet_candidates`, and the orbit and the masses of each are in two other tables. This query joins the three:
+
+```sql
+SELECT c.solution_type, c.known_system, c.origin, o.period, m.m2, m.m1
+FROM gaiadr4.gaia_exoplanet_candidates AS c
+LEFT JOIN gaiadr4.nss_two_body_orbit AS o ON o.source_id = c.source_id
+LEFT JOIN gaiadr4.nss_masses AS m ON m.source_id = c.source_id
+```
+
+The archive didn't finish it. Sent with `SpaceTAP.async_query/3` on 3 December 2026, it came back after a minute and a half as:
+
+```
+{:error,
+ %SpaceTAP.Error{
+   type: :service_error,
+   message: "the job is ABORTED: Maximum execution time (60 s) reached. Job aborted.",
+   status: nil
+ }}
+```
+
+An async query runs as a job on the service, and a job has an execution duration: how long the service lets it run before it aborts it (UWS 1.1 §2.1.4). The archive gave this one 60 seconds, as it does to any job of an anonymous user. The error has no HTTP status because it comes from the job, whose phase was `ABORTED`, and not from a response. Sent as a sync query, the same join got no answer in 60 seconds either. So a job buys no time here. What it saves is holding a connection open while the query runs.
+
+This notebook doesn't run that query: it would cost the archive a minute of work to fail. The way out is to ask for less. Each half of the question fits, and `:timer.tc/1` times it:
+
+```elixir
+orbits_adql = """
+SELECT o.period, o.solution_type, c.known_system
+FROM gaiadr4.gaia_exoplanet_candidates AS c
+JOIN gaiadr4.nss_two_body_orbit AS o ON o.source_id = c.source_id
+"""
+
+masses_adql = """
+SELECT m.m2, m.m2_lower, m.m2_upper, m.m1, c.known_system
+FROM gaiadr4.gaia_exoplanet_candidates AS c
+JOIN gaiadr4.nss_masses AS m ON m.source_id = c.source_id
+"""
+
+for {name, adql} <- [orbits: orbits_adql, masses: masses_adql] do
+  {microseconds, {:ok, result}} =
+    :timer.tc(fn -> SpaceTAP.query(esa, adql, format: :votable, req_options: req) end)
+
+  %{
+    query: name,
+    rows: length(result.rows),
+    overflow: result.overflow,
+    seconds: Float.round(microseconds / 1_000_000, 1)
+  }
+end
+```
+
+On 3 December 2026 each took between 7 and 23 seconds, depending on how busy the archive was. Check `overflow` on a query like these: the archive cuts a result at 50,000 rows, and only the VOTable says whether it did.
+
+## What the archive does its own way
+
+### `CASE` isn't ADQL
+
+ADQL looks like SQL, and it is easy to write SQL that isn't ADQL. `CASE` is the usual example:
+
+```elixir
+{:error, error} =
+  SpaceTAP.query(
+    esa,
+    """
+    SELECT TOP 3 gaia_black_hole_name,
+      CASE WHEN m2 > 20 THEN 'very heavy' WHEN m2 > 10 THEN 'heavy' ELSE 'lighter' END AS weight
+    FROM gaiadr4.bh_two_body_orbit
+    """,
+    req_options: req
+  )
+
+%{type: error.type, status: error.status}
+```
+
+A `:service_error` with HTTP 400: the service read the query and rejected it. Its message quotes the query and says where the parser stopped, then lists, over some forty lines, every word it would have taken instead. The part before that list is enough:
+
+```elixir
+error.message |> String.split("Was expecting") |> hd()
+```
+
+The archive is right. ADQL 2.1 reserves the word `CASE` (§2.1.3), but its grammar has no `CASE` expression. The one conditional function it defines is `COALESCE`, and that one is optional (§4.8.1). What the standard does allow is for a service to add functions of its own (§1.2), and the archive has one for this, `esdc_case_condition`, which its capabilities describe as "For an array of input conditions and results, return the first one found true". The first argument is the value when no condition is true:
+
+```elixir
+{:ok, weights} =
+  SpaceTAP.query(
+    esa,
+    """
+    SELECT gaia_black_hole_name, m2,
+      esdc_case_condition('lighter', m2 > 20, 'very heavy', m2 > 10, 'heavy') AS weight
+    FROM gaiadr4.bh_two_body_orbit
+    WHERE confidence_level = 1
+    ORDER BY m2 DESC
+    """,
+    format: :votable,
+    req_options: req
+  )
+
+Result.to_dataframe(weights)
+```
+
+A query that uses it runs on this archive and nowhere else.
+
+### Text that isn't ASCII, in a VOTable
+
+`gaiadr4.bh_two_body_orbit` has a column of notes. Three of them mention γ Cas, a kind of variable star, with the Greek letter:
+
+```elixir
+notes_adql = """
+SELECT source_id, notes
+FROM gaiadr4.bh_two_body_orbit
+WHERE notes LIKE '%Cas-type%'
+"""
+
+SpaceTAP.query(esa, notes_adql, format: :votable, req_options: req)
+```
+
+A `:decode_error`: the response arrived, with HTTP 200, and can't be read. The column is a `char`, which in a VOTable is ASCII, one byte for each character (VOTable 1.5 §6). `γ`, the Unicode character U+03B3, isn't ASCII, and the archive writes it anyway as a single byte, 179 in the message, which is `0xB3`: the last byte of its code point. That byte isn't ASCII, and the letter can't be told from it: read as Latin-1, it would be `³`. SpaceTAP can't know what the text was, so it refuses the table rather than hand over a wrong string, and PyVO refuses it too.
+
+The archive's CSV is UTF-8, and has the letter:
+
+```elixir
+{:ok, notes} = SpaceTAP.query(esa, notes_adql, req_options: req)
+
+notes.rows
+```
+
+So `SELECT *` with `format: :votable` fails on this table, and on any other whose text has a character outside ASCII. Name the columns you need and leave such text out, or ask for it in CSV. It is the same failure that the list of every table runs into, in the descriptions of older schemas.
+
+## Next
+
+* [Getting started](getting_started.livemd): the result of a query, the options, async queries step by step and every kind of error.
+* [The Hertzsprung–Russell diagram with Gaia](gaia_hr_diagram.livemd): the diagram behind the second chart, built from the Gaia Catalogue of Nearby Stars.
+* [The Pleiades with Gaia](gaia_pleiades.livemd): a cluster picked out of Gaia DR3 by how its stars move.

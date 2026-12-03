@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The livebooks `livebooks/gaia_hr_diagram.livemd` and `livebooks/m13_globular_cluster.livemd`: the Hertzsprung–Russell diagram of a random sample of the Gaia Catalogue of Nearby Stars, before and after quality cuts; and the colour–magnitude diagram of the globular cluster M13, its members picked by proper motion, compared with the Pleiades to read the ages of both.
+- `livebooks/nasa_exoplanet_archive.livemd` has a section on planets by orbital period and mass, which leaves out the masses estimated from a radius.
+
 ### Changed
 
+- The query of `livebooks/gaia_pleiades.livemd` stops at magnitude G = 19, below which Gaia's BP flux is unreliable and faint field stars drew a band of too-blue colours along the bottom of the colour–magnitude diagram.
 - The README and the docs of `SpaceTAP` open with a status note: SpaceTAP is a pre-1.0 experiment, a spike to learn how astronomical data integrates into Elixir apps and Livebooks, programmed with AI under human review and not ready for production until version 1.0.0.
 - The README opens with what SpaceTAP does, when to use it and how to get started: the first query, the same one with `format: :votable`, and a table of what to read next. The notes it had on the base URL and on `http://` redirects stay in the docs of `SpaceTAP.query/3` and in the Compatibility section.
 - The README's Compatibility section has a short table of what works at each service, and a section for each service with its URL and what it does differently, where one table of eight columns held both.

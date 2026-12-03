@@ -7,8 +7,10 @@ services, with tables and charts.
 |---|---|
 | [Getting started](getting_started.livemd) | A first query, the result, options and errors. |
 | [The Pleiades with Gaia](gaia_pleiades.livemd) | Cluster members picked by proper motion, their colour–magnitude diagram and the distance to the cluster. |
+| [The Hertzsprung–Russell diagram with Gaia](gaia_hr_diagram.livemd) | A random sample of the Gaia Catalogue of Nearby Stars by colour and absolute magnitude, before and after quality cuts, with the white dwarfs apart. |
+| [M13, an old globular cluster](m13_globular_cluster.livemd) | Members picked by proper motion, colours cleaned of blends, the colour–magnitude diagram, and M13 against the Pleiades on one diagram to read their ages. |
 | [GAVO Data Center](gavo.livemd) | `TAP_SCHEMA`, the naked-eye sky and the nearest stars from Hipparcos, a search of the IVOA Registry, and DaCHS error documents. |
-| [NASA Exoplanet Archive](nasa_exoplanet_archive.livemd) | Discoveries by method and year, planets by period and radius, and a service that applies `TOP` before `ORDER BY`. |
+| [NASA Exoplanet Archive](nasa_exoplanet_archive.livemd) | Discoveries by method and year, planets by period and radius and by period and mass, and a service that applies `TOP` before `ORDER BY`. |
 | [A tour of TAP services](tap_services_tour.livemd) | One query against eleven services at once, and every kind of error. |
 | [Parity with PyVO](pyvo_parity.livemd) | The queries of the parity tests through SpaceTAP in Elixir cells and PyVO in Python cells, compared, and the same row as each one reads it. |
 

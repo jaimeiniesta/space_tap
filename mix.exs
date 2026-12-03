@@ -95,7 +95,7 @@ defmodule SpaceTAP.MixProject do
   # In the order of livebooks/README.md.
   defp livebooks do
     Enum.map(
-      ~w(getting_started gaia_pleiades gavo nasa_exoplanet_archive tap_services_tour pyvo_parity),
+      ~w(getting_started gaia_pleiades gaia_hr_diagram m13_globular_cluster gavo nasa_exoplanet_archive tap_services_tour pyvo_parity),
       &"livebooks/#{&1}.livemd"
     )
   end

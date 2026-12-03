@@ -18,7 +18,7 @@ This notebook asks GAVO for the stars around the cluster, picks out the members 
 
 ## The query
 
-A cone of 2° around the centre of the cluster. The parallax filter keeps stars between 100 and 200 parsecs away (parallaxes of 10 to 5 milliarcseconds), which drops most of the stars in front of and behind the cluster. `bp_rp` is the colour, the difference between Gaia's blue and red magnitudes, and the diagram needs it. `gaia.dr3lite` has the two magnitudes but not their difference, so the query computes it.
+A cone of 2° around the centre of the cluster. The parallax filter keeps stars between 100 and 200 parsecs away (parallaxes of 10 to 5 milliarcseconds), which drops most of the stars in front of and behind the cluster. `bp_rp` is the colour, the difference between Gaia's blue and red magnitudes, and the diagram needs it. `gaia.dr3lite` has the two magnitudes but not their difference, so the query computes it. The last line stops at magnitude 19: fainter than that, Gaia's BP flux is unreliable, and faint field stars would form a band of spurious, too-blue colours along the bottom of the diagram.
 
 `format: :votable` asks GAVO for VOTable instead of CSV, so each value comes with the type its column declares: numbers to compute with, not strings to parse.
 
@@ -37,6 +37,7 @@ WHERE CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 56.75, 24.12, 2.0)) = 1
   AND parallax BETWEEN 5 AND 10
   AND phot_bp_mean_mag IS NOT NULL
   AND phot_rp_mean_mag IS NOT NULL
+  AND phot_g_mean_mag < 19
 """
 
 {:ok, result} =

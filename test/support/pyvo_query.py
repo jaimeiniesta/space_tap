@@ -39,7 +39,9 @@ import warnings
 
 import pyvo
 from astropy.io import votable
+from astropy.utils.exceptions import AstropyDeprecationWarning
 from pyvo.dal.exceptions import DALOverflowWarning
+from pyvo.utils.xml.exceptions import UnknownElementWarning
 from pyvo.io import uws, vosi
 
 
@@ -48,6 +50,13 @@ def main():
     # JSON already reports as overflow. GAVO sends one row more than MAXREC,
     # so the warning would show up in every run of the release tests.
     warnings.filterwarnings("ignore", category=DALOverflowWarning)
+    # The same goes for the elements the VOSI and UWS parsers don't know, such
+    # as the indexed and stats of a /tables document or the executionduration
+    # KOA spells in lower case, and for the deprecation PyVO 1.9.1 raises on
+    # service.availability, which still reads the document. None changes the
+    # JSON.
+    warnings.filterwarnings("ignore", category=UnknownElementWarning)
+    warnings.filterwarnings("ignore", category=AstropyDeprecationWarning)
 
     if sys.argv[1] == "--files":
         files = {path: read_file(path) for path in sys.argv[2:]}

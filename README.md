@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> **This project is now archived.** It is no longer maintained: no new
+> features, fixes or releases are planned. The code remains available here for
+> reference and forking.
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/jaimeiniesta/space_tap/main/assets/space_tap_logo.png" alt="SpaceTAP: an Elixir client for the IVOA Table Access Protocol" width="400">
 </p>

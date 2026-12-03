@@ -328,7 +328,7 @@ against these:
 
 | Service | Sync | Async | Tables | Availability |
 |---|---|---|---|---|
-| [Gaia archive (ESA)](#gaia-archive-esa) | CSV, VOTable | CSV, VOTable | `columns/3` only | Yes |
+| [Gaia archive (ESA)](#gaia-archive-esa) | CSV, VOTable | CSV, VOTable | `gaiadr4` and `columns/3` | Yes |
 | [GAVO Data Center](#gavo-data-center) | CSV, VOTable | CSV, VOTable | Yes | Yes |
 | [ESO](#eso) | CSV, VOTable | CSV, VOTable | Yes | Yes |
 | [VizieR (CDS)](#vizier-and-simbad-cds) | CSV; VOTable not checked yet | Not checked yet | Not checked yet | Not checked yet |
@@ -354,13 +354,23 @@ The service URL of each one, and what it does differently:
 
 - Gaia DR3 is in `gaiadr3.gaia_source`, and the query of
   [Getting started](#getting-started) runs on it too.
+- Gaia DR4 is in `gaiadr4`, checked on 3 December 2026: the query of
+  [Getting started](#getting-started) runs on `gaiadr4.gaia_source`, and the
+  [Gaia DR4 livebook](https://github.com/jaimeiniesta/space_tap/blob/main/livebooks/gaia_dr4.livemd)
+  reads two of its tables.
 - Redirects `http://` to `https://`, which loses the query: use `https://`.
-- Stops an async job of an anonymous user after 60 seconds, as `:aborted`.
+- Stops a query or an async job of an anonymous user after 60 seconds, a job
+  as `:aborted`.
 - Cuts a result short at 50,000 rows.
-- `tables/2` fails. Some table descriptions in its `TAP_SCHEMA` have a byte
-  that isn't ASCII, which VOTable doesn't allow in a `char`, so the list is a
-  `:decode_error`. With `:schema`, Gaia answers HTTP 500, as it does to any
-  `WHERE` on `TAP_SCHEMA.tables`.
+- Writes each character of a `char` in a VOTable as one byte, the last byte of
+  its code point, so text that isn't ASCII, such as `γ` in
+  `gaiadr4.bh_two_body_orbit.notes`, is a `:decode_error` with
+  `format: :votable`. Its CSV has the text: leave such columns out of a
+  VOTable query, or ask for CSV.
+- `tables/2` works with `schema: "gaiadr4"`. For `gaiadr3`, and without
+  `:schema`, it is a `:decode_error`: some table descriptions have those bytes.
+- Has no `CASE`, which isn't ADQL (ADQL 2.1 §2.1.3 only reserves the word),
+  and offers `esdc_case_condition(default, condition, value, ...)` instead.
 
 ### GAVO Data Center
 

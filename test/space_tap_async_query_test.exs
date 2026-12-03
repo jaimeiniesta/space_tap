@@ -52,6 +52,23 @@ defmodule SpaceTAPAsyncQueryTest do
                 }}
     end
 
+    # The Gaia archive aborts a job of an anonymous user after 60 seconds,
+    # and says so in the error summary.
+    test "gives the :service_error of a job the service aborts, and deletes it" do
+      expect_submit("executing.xml")
+      expect_request("GET", "/tap/async/42", &job_document(&1, "gaia", "aborted.xml"))
+      expect_delete()
+
+      assert async_query() ==
+               {:error,
+                %Error{
+                  type: :service_error,
+                  message:
+                    "the job is ABORTED: Maximum execution time (60 s) reached. Job aborted.",
+                  status: nil
+                }}
+    end
+
     test "deletes the job, which stops it, when the time runs out" do
       expect_submit("executing.xml")
       expect_delete()

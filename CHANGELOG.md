@@ -11,9 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The livebooks `livebooks/gaia_hr_diagram.livemd` and `livebooks/m13_globular_cluster.livemd`: the Hertzsprung–Russell diagram of a random sample of the Gaia Catalogue of Nearby Stars, before and after quality cuts; and the colour–magnitude diagram of the globular cluster M13, its members picked by proper motion, compared with the Pleiades to read the ages of both.
 - `livebooks/nasa_exoplanet_archive.livemd` has a section on planets by orbital period and mass, which leaves out the masses estimated from a radius.
+- The livebook `livebooks/gaia_dr4.livemd`, on two tables only Gaia DR4 has, read from the Gaia archive at ESA: the dormant black holes found in binaries, by orbit and mass and with their visible stars on a Hertzsprung–Russell diagram, and the stars within 10 parsecs of the Sun, on a map and by how surely each is being pulled. It also shows the archive's limits for anonymous users, a join too big for them, `CASE`, which isn't ADQL, and the function the archive has in its place, and text that isn't ASCII in a VOTable.
+
+- Gaia DR4 in the tests: fixtures from `gaiadr4.bh_two_body_orbit`, one with text the Gaia archive can't write in a VOTable, and the document of a job it aborted after 60 seconds, with unit tests on them, and a services test module, `test/space_tap_services_gaia_dr4_test.exs`, that checks the same queries, the tables of `gaiadr4` and the columns of one live, also against PyVO.
 
 ### Changed
 
+- The README's section on the Gaia archive says that Gaia DR4 is in `gaiadr4`, checked on 3 December 2026, that `tables/2` works with `schema: "gaiadr4"`, that text that isn't ASCII is a `:decode_error` in a VOTable, and that the archive has `esdc_case_condition` where ADQL has no `CASE`. The services tests expect Gaia's list of `gaiadr3` tables to be a `:decode_error`, since Gaia no longer answers a `WHERE` on `TAP_SCHEMA.tables` with HTTP 500.
 - The query of `livebooks/gaia_pleiades.livemd` stops at magnitude G = 19, below which Gaia's BP flux is unreliable and faint field stars drew a band of too-blue colours along the bottom of the colour–magnitude diagram.
 - The README and the docs of `SpaceTAP` open with a status note: SpaceTAP is a pre-1.0 experiment, a spike to learn how astronomical data integrates into Elixir apps and Livebooks, programmed with AI under human review and not ready for production until version 1.0.0.
 - The README opens with what SpaceTAP does, when to use it and how to get started: the first query, the same one with `format: :votable`, and a table of what to read next. The notes it had on the base URL and on `http://` redirects stay in the docs of `SpaceTAP.query/3` and in the Compatibility section.

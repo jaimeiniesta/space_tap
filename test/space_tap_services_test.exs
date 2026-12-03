@@ -217,6 +217,75 @@ defmodule SpaceTAPServicesTest do
     end
   end
 
+  # Gaia DR4, which the Gaia archive at ESA serves in gaiadr4: five of its
+  # dormant black holes, with a boolean that may be null and an array of
+  # floats, and a note whose text the archive can't write in a VOTable.
+  describe "Gaia DR4" do
+    @dr4_columns ~w(source_id gaia_black_hole_name confidence_level period m2 tuwe_uncertainty_rescaled correlations)
+
+    test "reads Gaia DR4's CSV, whose arrays are text" do
+      assert {:ok, %Result{columns: @dr4_columns, rows: rows}} =
+               respond("gaia/dr4_black_holes.csv", 200, "text/csv")
+
+      assert Enum.map(rows, &Enum.take(&1, 6)) == [
+               [
+                 "269409795101728128",
+                 "Gaia-BH5",
+                 "1",
+                 "1174.4639366795275",
+                 "12.835689",
+                 "false"
+               ],
+               ["4318465066420528000", "Gaia-BH3", "1", "4399.626539833355", "31.10715", nil],
+               ["4373465352415301632", "Gaia-BH1", "1", "185.4246044954436", "8.687158", "false"],
+               ["5870569352746779008", "Gaia-BH2", "1", "1276.854336727877", "8.894641", "false"],
+               ["6081751760764752640", "Gaia-BH4", "1", "1.8777949251220063", "8.290957", nil]
+             ]
+
+      assert Enum.all?(rows, &match?("(" <> _rest, List.last(&1)))
+    end
+
+    test "reads Gaia DR4's VOTable, with a boolean that may be null and an array of floats" do
+      assert {:ok, %Result{columns: @dr4_columns, rows: rows, overflow: false}} =
+               respond("gaia/dr4_black_holes.xml", 200, "application/x-votable+xml",
+                 format: :votable
+               )
+
+      assert Enum.map(rows, &Enum.take(&1, 4)) == [
+               [269_409_795_101_728_128, "Gaia-BH5", 1, 1174.4639366795275],
+               [4_318_465_066_420_528_000, "Gaia-BH3", 1, 4399.626539833355],
+               [4_373_465_352_415_301_632, "Gaia-BH1", 1, 185.4246044954436],
+               [5_870_569_352_746_779_008, "Gaia-BH2", 1, 1276.854336727877],
+               [6_081_751_760_764_752_640, "Gaia-BH4", 1, 1.8777949251220063]
+             ]
+
+      assert Enum.map(rows, &Enum.at(&1, 5)) == [false, nil, false, false, nil]
+      assert Enum.map(rows, &length(List.last(&1))) == [66, 91, 91, 91, 91]
+      assert rows |> Enum.flat_map(&List.last/1) |> Enum.all?(&is_float/1)
+    end
+
+    # The archive writes each character of a char as one byte, the last byte
+    # of its code point, so γ (U+03B3) arrives as 0xB3, which isn't ASCII
+    # (VOTable 1.5 §6) and can't be told from ³ in Latin-1. Its CSV is UTF-8.
+    test "returns a decode error for Gaia's VOTable whose text has a byte that isn't ASCII" do
+      assert {:error, %Error{type: :decode_error, status: 200, message: message}} =
+               respond("gaia/dr4_notes.xml", 200, "application/x-votable+xml", format: :votable)
+
+      assert message =~ ~s(row 1, field "notes")
+      assert message =~ "is not a valid char"
+    end
+
+    test "reads the same text from Gaia's CSV" do
+      assert {:ok, %Result{columns: ["source_id", "notes"], rows: [row]}} =
+               respond("gaia/dr4_notes.csv", 200, "text/csv")
+
+      assert row == [
+               "5885805285333049856",
+               "Classified as Be or γ Cas-type variable by the Gaia variability pipeline."
+             ]
+    end
+  end
+
   describe "error documents" do
     for {service, fixture, status, content_type, message} <- @service_errors do
       test "returns #{service}'s error document as a service error" do

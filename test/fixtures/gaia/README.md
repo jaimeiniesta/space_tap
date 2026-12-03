@@ -108,9 +108,24 @@ curl -sS -o <file> https://gea.esac.esa.int/tap-server/tap/sync \
 | `tap_schema_tables.xml` | `SELECT * FROM TAP_SCHEMA.tables` | 200 | `application/x-votable+xml` |
 | `tap_schema_columns.xml` | `SELECT * FROM TAP_SCHEMA.columns WHERE table_name = 'gaiadr3.gaia_source'` | 200 | `application/x-votable+xml` |
 
-Both carry their rows as BINARY2. `tap_schema_tables.xml` lists the tables of every schema: on 19 and 21 November 2026, any `WHERE` on `TAP_SCHEMA.tables`, such as the `WHERE schema_name = 'gaiadr3'` that `tables/2` sends with `schema: "gaiadr3"`, gave HTTP 500 with an error in the SQL Gaia wrote for it: `missing FROM-clause entry for table "cte_authorisation_…"`, with a number that changes from one query to the next.
+Both carry their rows as BINARY2. `tap_schema_tables.xml` lists the tables of every schema: on 19 and 21 November 2026, any `WHERE` on `TAP_SCHEMA.tables`, such as the `WHERE schema_name = 'gaiadr3'` that `tables/2` sends with `schema: "gaiadr3"`, gave HTTP 500 with an error in the SQL Gaia wrote for it: `missing FROM-clause entry for table "cte_authorisation_…"`, with a number that changes from one query to the next. On 3 December 2026 that `WHERE` worked again.
 
 Several table descriptions in `tap_schema_tables.xml` write a no-break space as the byte `0xA0`, its code in Latin-1, as in the description of `gaiadr3.gaia_source_simulation`: `Frame\xa0(Charlot et al.,\xa02020`. That byte is neither ASCII, which VOTable 1.5 §6 requires of a `char`, nor valid UTF-8, so SpaceTAP and astropy both refuse the file, and `tables/2` is a `:decode_error` at Gaia. `columns/3` reads the columns of `gaiadr3.gaia_source`.
+
+## Gaia DR4
+
+Gaia DR4 opened on 2 December 2026, in the schema `gaiadr4`. These files were captured on 3 December 2026 with the request of the first section, `FORMAT=csv` or `FORMAT=votable`:
+
+| File | Query | HTTP | Content-Type |
+|---|---|---|---|
+| `dr4_black_holes.csv`, `dr4_black_holes.xml` | `SELECT source_id, gaia_black_hole_name, confidence_level, period, m2, tuwe_uncertainty_rescaled, correlations FROM gaiadr4.bh_two_body_orbit WHERE gaia_black_hole_name IN ('Gaia-BH1', 'Gaia-BH2', 'Gaia-BH3', 'Gaia-BH4', 'Gaia-BH5') ORDER BY source_id` | 200 | `text/csv`, `application/x-votable+xml` |
+| `dr4_notes.csv`, `dr4_notes.xml` | `SELECT source_id, notes FROM gaiadr4.bh_two_body_orbit WHERE source_id = 5885805285333049856` | 200 | `text/csv`, `application/x-votable+xml` |
+
+`dr4_black_holes` has a `long`, a `char`, a `short`, a `double`, a `float`, a `boolean` that is null in two rows, and a `float[*]` of 66 or 91 values, which the CSV writes as text in parentheses. The VOTable documents carry their rows as BINARY2.
+
+The note of `dr4_notes` is `Classified as Be or γ Cas-type variable by the Gaia variability pipeline.` The CSV has it in UTF-8. The VOTable writes each character of the `char` as one byte, the last byte of its code point, so `γ` (U+03B3) is the byte `0xB3`, which isn't ASCII, as VOTable 1.5 §6 requires: SpaceTAP and astropy both refuse the file. The same happens to the table descriptions of `tap_schema_tables.xml`, where a no-break space (U+00A0) is `0xA0`.
+
+`jobs/aborted.xml` is the job document of an async query that Gaia aborted after the 60 seconds an anonymous user gets, read by `SpaceTAP.Job.wait/2` on 3 December 2026 before `async_query/3` deleted the job. Its query is a join of three DR4 tables, `gaia_exoplanet_candidates`, `nss_two_body_orbit` and `nss_masses`, with two `LEFT JOIN`s. Its IP address was replaced with `192.0.2.1`, like those of the other job documents.
 
 ## VOSI
 

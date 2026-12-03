@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VOTABLE version="1.4" xmlns="http://www.ivoa.net/xml/VOTable/v1.3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.ivoa.net/xml/VOTable/v1.3 http://www.ivoa.net/xml/VOTable/votable-1.4.xsd">
+<RESOURCE type="results">
+
+<INFO name="JOBID" value="bb7c60e9-ef51-11f1-8bc2-bc97e148b76b-O" ucd="meta.id;meta.query"/>
+<INFO name="JOBNAME" value=""/>
+<INFO name="QUERY_STATUS" value="OK"/>
+<INFO name="QUERY" value="SELECT source_id, gaia_black_hole_name, confidence_level, period, m2, tuwe_uncertainty_rescaled, correlations FROM gaiadr4.bh_two_body_orbit WHERE gaia_black_hole_name IN (&#039;Gaia-BH1&#039;, &#039;Gaia-BH2&#039;, &#039;Gaia-BH3&#039;, &#039;Gaia-BH4&#039;, &#039;Gaia-BH5&#039;) ORDER BY source_id" ucd="meta.query"/>
+
+<PARAM name="CITATION" ucd="meta.bib" datatype="char" arraysize="*" value="https://www.cosmos.esa.int/web/gaia-users/credits">
+<DESCRIPTION>How to cite and acknowledge Gaia:</DESCRIPTION>
+</PARAM>
+<PARAM name="RELEASE" ucd="meta.version" datatype="char" arraysize="*" value="Gaia DR4">
+<DESCRIPTION>Gaia data release</DESCRIPTION>
+</PARAM>
+<PARAM name="HELP" ucd="meta.ref.url" datatype="char" arraysize="*" value="https://www.cosmos.esa.int/web/gaia-users/archive">
+<DESCRIPTION>Tutorials, documentation, and help:</DESCRIPTION>
+</PARAM>
+<PARAM name="ISSUES" ucd="meta.ref.url" datatype="char" arraysize="*" value="https://www.cosmos.esa.int/web/gaia-users/known-issues">
+<DESCRIPTION>Known issues in the data:</DESCRIPTION>
+</PARAM>
+<PARAM name="DATA" ucd="meta.ref.url" datatype="char" arraysize="*" value="https://www.cosmos.esa.int/web/gaia/data-access">
+<DESCRIPTION>Gaia data:</DESCRIPTION>
+</PARAM>
+<PARAM name="TERMS" ucd="meta.ref.url" datatype="char" arraysize="*" value="https://www.cosmos.esa.int/web/esdc/terms-and-conditions">
+<DESCRIPTION>Terms and conditions for use of Gaia data:</DESCRIPTION>
+</PARAM>
+<PARAM name="HOME" ucd="meta.ref.url" datatype="char" arraysize="*" value="https://www.cosmos.esa.int/web/gaia">
+<DESCRIPTION>Gaia mission home:</DESCRIPTION>
+</PARAM>
+<PARAM name="PUBLISHER" ucd="meta.id;meta.curation" datatype="char" arraysize="*" value="ESA/Gaia/DPAC">
+<DESCRIPTION>Dataset publisher</DESCRIPTION>
+</PARAM>
+<PARAM name="CREATOR" ucd="meta.ref" datatype="char" arraysize="*" value="Gaia Collaboration">
+<DESCRIPTION>Dataset creator</DESCRIPTION>
+</PARAM>
+
+
+<TABLE>
+<FIELD ID="SOURCE_ID" datatype="long" name="source_id" ucd="meta.id;meta.main">
+<DESCRIPTION>Source Identifier (DR4)</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="char" name="gaia_black_hole_name" ucd="meta.id">
+<DESCRIPTION>Gaia black-hole candidate name</DESCRIPTION>
+</FIELD>
+<FIELD datatype="short" name="confidence_level" ucd="meta.code">
+<DESCRIPTION>Confidence level for the black-hole nature of the dark component</DESCRIPTION>
+</FIELD>
+<FIELD datatype="double" name="period" ucd="time.period" unit="d">
+<DESCRIPTION>Orbital Period</DESCRIPTION>
+</FIELD>
+<FIELD datatype="float" name="m2" ucd="phys.mass" unit="solMass">
+<DESCRIPTION>Secondary mass</DESCRIPTION>
+</FIELD>
+<FIELD datatype="boolean" name="tuwe_uncertainty_rescaled" ucd="meta.code.status">
+<DESCRIPTION>Have the transit-binned uncertainties been multiplied by the TUWE?</DESCRIPTION>
+</FIELD>
+<FIELD arraysize="*" datatype="float" name="correlations" ucd="stat.correlation">
+<DESCRIPTION>Vector form of the upper triangle of the correlation matrix (column-major ordered)</DESCRIPTION>
+</FIELD>
+<DATA>
+<BINARY2>
+<STREAM encoding='base64'>
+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
+</STREAM>
+</BINARY2>
+</DATA>
+</TABLE>
+</RESOURCE>
+<RESOURCE type="meta" utype="adhoc:service" name="ancillary">
+    <DESCRIPTION>Retrieve DataLink file containing ancillary data for source</DESCRIPTION>
+    <PARAM name="standardID" datatype="char" arraysize="*" value="ivo://ivoa.net/std/DataLink#links-1.0"/>
+    <PARAM name="accessURL" datatype="char" arraysize="*" value="https://gea.esac.esa.int/data-server/datalink/links"/>
+    <PARAM name="contentType" datatype="char" arraysize="*" value="application/x-votable+xml;content=datalink"/>
+    <GROUP name="inputParams">
+        <PARAM name="ID"  datatype="long"  value="" ref="SOURCE_ID"/>
+        <PARAM name="RELEASE" datatype="char" arraysize="*" value="Gaia DR4"/>
+    </GROUP>
+</RESOURCE>
+</VOTABLE>

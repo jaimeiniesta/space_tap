@@ -69,6 +69,16 @@ defmodule SpaceTAP.UWSTest do
                UWS.parse(fixture("koa", "error.xml"))
     end
 
+    test "reads the error summary of an aborted job, with no result" do
+      assert UWS.parse(fixture("gaia", "aborted.xml")) ==
+               {:ok,
+                %{
+                  phase: :aborted,
+                  error_summary: "Maximum execution time (60 s) reached. Job aborted.",
+                  result: nil
+                }}
+    end
+
     test "keeps a result a job in ERROR lists, as MAST does" do
       assert {:ok,
               %{
